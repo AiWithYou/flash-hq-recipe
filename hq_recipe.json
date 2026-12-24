@@ -1,0 +1,419 @@
+{
+ "LM": {
+  "candidates": 4,
+  "frames_per_second": 25,
+  "loop_depth": 2,
+  "sampling": {
+   "abc": {
+    "penalty": 1.005,
+    "temperature": 0.7,
+    "top_k": 30,
+    "top_p": 0.9,
+    "window": 100
+   },
+   "music": {
+    "penalty": 1.2,
+    "temperature": 1.0,
+    "top_k": 100,
+    "top_p": 0.95,
+    "window": 50
+   },
+   "plan": {
+    "penalty": 1.0,
+    "temperature": 1.0,
+    "top_k": 30,
+    "top_p": 0.9,
+    "window": 0
+   }
+  },
+  "weights": "BF16"
+ },
+ "M1": {
+  "auto": 1.5,
+  "name": "E7_window_auto_1p50_100",
+  "nfe": 64,
+  "noise_mode": "released",
+  "refiner_layers": 6,
+  "regression_only": {
+   "frames": 880,
+   "mode": "window_owner"
+  },
+  "shared_layers": 18,
+  "solver": "midpoint",
+  "steps": 16
+ },
+ "decoder": {
+  "blend": "complex OLA",
+  "chunk": 192,
+  "dtype": "float16",
+  "istft": "float32",
+  "overlap": 48,
+  "rate": 48000,
+  "real_endpoints": true
+ },
+ "dependencies": {
+  "audiobox-aesthetics": "0.0.4",
+  "av": "18.0.0",
+  "ctranslate2": "4.8.0",
+  "einops": "0.8.2",
+  "faster-whisper": "1.2.1",
+  "fla-core": "0.6.2",
+  "flash-linear-attention": "0.6.2",
+  "huggingface-hub": "2.8.0",
+  "loguru": "0.8.0",
+  "numpy": "2.5.5",
+  "onnxruntime": "1.27.0",
+  "packaging": "26.4",
+  "psutil": "7.2.2",
+  "py3langid": "0.3.0",
+  "pyloudnorm": "0.2.0",
+  "pyyaml": "6.0.5",
+  "safetensors": "0.8.0",
+  "scipy": "1.18.1",
+  "setuptools": "84.2.1",
+  "soundfile": "0.14.0",
+  "tokenizers": "0.23.3",
+  "torch": "2.14.0+cu130",
+  "torchaudio": "2.11.0+cu130",
+  "tqdm": "4.70.2",
+  "transformers": "5.20.0",
+  "triton-windows": "3.8.0.post29"
+ },
+ "distribution": {
+  "checkpoints_included": false,
+  "weights_modified": false
+ },
+ "license": {
+  "code": "Apache-2.0",
+  "credit": "Based on ACE Music v1 Flash — ACE Music (https://acemusic.ai)",
+  "weights": "ACE Music v1 Flash Community License Agreement and Exhibit A AUP"
+ },
+ "models": {
+  "ACE-Music/ACE-Music-V1-Flash": {
+   "files": {
+    "LICENSE": {
+     "bytes": 14145,
+     "sha256": "a1a67b8bb86ac2b13a203a5029acf119c79b72f6e7c8715d848d5fe1316a4f16"
+    },
+    "LICENSE-APACHE-2.0.txt": {
+     "bytes": 11358,
+     "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "config.json": {
+     "bytes": 1304,
+     "sha256": "5b421ab6ad6abcdfa6ca82b9025d7fb8e2492f9b3cc0650544e4cea8ea639c6c"
+    },
+    "decoder/config.json": {
+     "bytes": 144,
+     "sha256": "f1a440488800691f618fa7a8141dab9802a286f539e0a1ab6be0c885f36fd080"
+    },
+    "decoder/weights.safetensors": {
+     "bytes": 724341928,
+     "sha256": "e36eb8810b8eb80ab82de01996c911a3633eeb4b7ddb0c54c7ca469219790d77"
+    },
+    "dit/config.json": {
+     "bytes": 2580,
+     "sha256": "4a99c114858753c95bc1a11f5a5abcb3b5d3373dd9adbc8c4575ba08682979b4"
+    },
+    "dit/tokenizer/merges.txt": {
+     "bytes": 3353259,
+     "sha256": "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d"
+    },
+    "dit/tokenizer/tokenizer.json": {
+     "bytes": 12807982,
+     "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42"
+    },
+    "dit/tokenizer/tokenizer_config.json": {
+     "bytes": 16709,
+     "sha256": "49e2b6e395f959f077f1e992b338919c0d4a9732fc6e613995e06557f843500c"
+    },
+    "dit/tokenizer/vocab.json": {
+     "bytes": 6722759,
+     "sha256": "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003"
+    },
+    "dit/weights.safetensors": {
+     "bytes": 5875962576,
+     "sha256": "338b34787ac0dd4b35310de62f6025bd0a1fd4a33e89daf0aa602cc2f1252db9"
+    },
+    "lm/chat_template.jinja": {
+     "bytes": 7755,
+     "sha256": "273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80"
+    },
+    "lm/config.json": {
+     "bytes": 2671,
+     "sha256": "fc4de93e15cbfeda620e3bc1d9d149005fab6d785988f68235aa57f03a7c9a45"
+    },
+    "lm/loop/config.json": {
+     "bytes": 105,
+     "sha256": "f29204824559f53becbb0ac54f29e12ffcc2ea61339c6b63314dbffe9e66a4cf"
+    },
+    "lm/loop/weights.safetensors": {
+     "bytes": 8397032,
+     "sha256": "c89242cc2f040dc5c845f7c200cc2eb699a5158362968727b1d09ee0beb42c75"
+    },
+    "lm/model.safetensors": {
+     "bytes": 3896914424,
+     "sha256": "f0349b60748138c2fb4cfade8c14ef9bfb6cb42336664b50470fef64fd213f88"
+    },
+    "lm/preprocessor_config.json": {
+     "bytes": 390,
+     "sha256": "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516"
+    },
+    "lm/processor_config.json": {
+     "bytes": 1192,
+     "sha256": "d601e2fe0de1bc11852de3aa843f01a1677ca84f4dc743916c9ce4b8d30fb384"
+    },
+    "lm/tokenizer.json": {
+     "bytes": 26084173,
+     "sha256": "180dc437638af067d84fa6fc44cc14a0073785b6451684dd2a0c25115b4814e9"
+    },
+    "lm/tokenizer_config.json": {
+     "bytes": 1167,
+     "sha256": "1c1b379d36cfe15f429377390bbd59f8668051231a5e1ffe0ea0ee32ca3f8937"
+    }
+   },
+   "revision": "24af681c6be59f85cca8213a898de2e0b854ea04"
+  },
+  "Systran/faster-whisper-large-v3": {
+   "files": {
+    "config.json": {
+     "sha256": "a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9"
+    },
+    "model.bin": {
+     "sha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1"
+    },
+    "preprocessor_config.json": {
+     "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"
+    },
+    "tokenizer.json": {
+     "sha256": "6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca"
+    },
+    "vocabulary.json": {
+     "sha256": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"
+    }
+   },
+   "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478"
+  },
+  "facebook/audiobox-aesthetics": {
+   "files": {
+    "README.md": {
+     "bytes": 5924,
+     "sha256": "7f338bc5c777dc5819b0aa018aa72e3b41ab852448ed4a89e5df4bd40f9189b7"
+    },
+    "config.json": {
+     "bytes": 492,
+     "sha256": "0b8eabc5ced92cefed116a3aca8f1e59d2a33dc4d376b9e86dfb9c072e1d280d"
+    },
+    "model.safetensors": {
+     "bytes": 415472992,
+     "sha256": "a5a3c2412649cc2384ec525ffd5180ce6c4778f43bed6108e0a1303de04d014e"
+    }
+   },
+   "revision": "9b1dd8e5df9af7216e836a98974fe3b82c56ded6"
+  }
+ },
+ "python": "3.12.13",
+ "runtime_sources": {
+  "acemusic/__init__.py": {
+   "modified": false,
+   "packaged_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "acemusic/audio_output.py": {
+   "modified": false,
+   "packaged_sha256": "29a069a9c5dccdce7b78f4366f6ea19634932e1cda9efed36e1e1612cb4b82b1",
+   "source_sha256": "29a069a9c5dccdce7b78f4366f6ea19634932e1cda9efed36e1e1612cb4b82b1"
+  },
+  "acemusic/backend/pytorch/__init__.py": {
+   "modified": false,
+   "packaged_sha256": "8c53f7fc8f2bb4562b25eb2980375061b719629c811020d66bfeca5263d57ac2",
+   "source_sha256": "8c53f7fc8f2bb4562b25eb2980375061b719629c811020d66bfeca5263d57ac2"
+  },
+  "acemusic/backend/pytorch/audio_decoder.py": {
+   "modified": true,
+   "packaged_sha256": "e0225f42318495e043c8bd0ba696e57b749fe813c07bffcfd88c199f02d02869",
+   "source_sha256": "cf884a69d2a2cb7de0e5963664ef87f634c75ddd1ce9d0116c055598df54b77e"
+  },
+  "acemusic/backend/pytorch/audio_decoder_model.LICENSE.txt": {
+   "modified": false,
+   "packaged_sha256": "1f0392902b1c1500ccaf1698b52e19d67c6cc42e2789f17cfb201ca8f72da24c",
+   "source_sha256": "1f0392902b1c1500ccaf1698b52e19d67c6cc42e2789f17cfb201ca8f72da24c"
+  },
+  "acemusic/backend/pytorch/audio_decoder_model.py": {
+   "modified": false,
+   "packaged_sha256": "3b9085333aca6df8d425396aa66c842c876c4b2a9fe80d781f22ea5ef65463dd",
+   "source_sha256": "3b9085333aca6df8d425396aa66c842c876c4b2a9fe80d781f22ea5ef65463dd"
+  },
+  "acemusic/backend/pytorch/compiled.py": {
+   "modified": false,
+   "packaged_sha256": "3a2a07a3fdf186c7936d193b73822a44968229b404219b9bf3e515cd88e646cf",
+   "source_sha256": "3a2a07a3fdf186c7936d193b73822a44968229b404219b9bf3e515cd88e646cf"
+  },
+  "acemusic/backend/pytorch/dit.py": {
+   "modified": true,
+   "packaged_sha256": "8c2a45db4a881bfc9405a5056ffd4379325d7c2f188ac66b247b074508a5e2a1",
+   "source_sha256": "b715b131f1ac89526c0b225cf963adddd46f77d1918547c2ba5d2036365967ae"
+  },
+  "acemusic/backend/pytorch/dit_model.py": {
+   "modified": false,
+   "packaged_sha256": "14bed107c706e26d06932ecba6830c80be83a5aac07b1edfb04f8ac507a86472",
+   "source_sha256": "14bed107c706e26d06932ecba6830c80be83a5aac07b1edfb04f8ac507a86472"
+  },
+  "acemusic/backend/pytorch/dit_noise.py": {
+   "modified": false,
+   "packaged_sha256": "ff18578877271096306647befe52c1338af1c6d1d08d73b643948dad7c823e35",
+   "source_sha256": "ff18578877271096306647befe52c1338af1c6d1d08d73b643948dad7c823e35"
+  },
+  "acemusic/backend/pytorch/dit_sampling.py": {
+   "modified": false,
+   "packaged_sha256": "881cb4b5b3a734c61f1c7a7948872bbd12305c280c16e6c3fa8dbe82f5990da3",
+   "source_sha256": "881cb4b5b3a734c61f1c7a7948872bbd12305c280c16e6c3fa8dbe82f5990da3"
+  },
+  "acemusic/backend/pytorch/dit_tower.py": {
+   "modified": true,
+   "packaged_sha256": "4738841544444f465cc40efcf0b00e8fde1692fb5945c32df5f6961df791c8e5",
+   "source_sha256": "443e632f508cd2794deb6fba1f73248c531acb94bfa13dc30260710747831e95"
+  },
+  "acemusic/backend/pytorch/encoder_quant.py": {
+   "modified": false,
+   "packaged_sha256": "ba68152c6db9a79acddb53a661b86d18584b7e0941db6df814beee258211c152",
+   "source_sha256": "ba68152c6db9a79acddb53a661b86d18584b7e0941db6df814beee258211c152"
+  },
+  "acemusic/backend/pytorch/lm_transformers.py": {
+   "modified": true,
+   "packaged_sha256": "35283416b407eea375611d9d015dbe47cbb5d5ad90cf3b489bdc39b2aa13f6cb",
+   "source_sha256": "94a397e0f17e96912c40d94af421fe4eafd21dc1867d6245607fdcc04c622bb0"
+  },
+  "acemusic/backend/pytorch/loop_boundary.py": {
+   "modified": false,
+   "packaged_sha256": "065a4169d233afa44b26ae564a4984c9dc707952d5517e4f499cc4770b07c35c",
+   "source_sha256": "065a4169d233afa44b26ae564a4984c9dc707952d5517e4f499cc4770b07c35c"
+  },
+  "acemusic/backend/pytorch/residency.py": {
+   "modified": false,
+   "packaged_sha256": "6a61e650a5fe2b3455c1b95950fccd8f5140a4bca6c188069eb5a46eea6edc22",
+   "source_sha256": "6a61e650a5fe2b3455c1b95950fccd8f5140a4bca6c188069eb5a46eea6edc22"
+  },
+  "acemusic/cover/__init__.py": {
+   "modified": false,
+   "packaged_sha256": "43fd8aa39e7d2a55ecf133daed081507635d8f92c5d9ebb4ac7d9b127df70f2f",
+   "source_sha256": "43fd8aa39e7d2a55ecf133daed081507635d8f92c5d9ebb4ac7d9b127df70f2f"
+  },
+  "acemusic/cover/transpose.py": {
+   "modified": false,
+   "packaged_sha256": "005eb2b3c2670aba45ae5e1aa2bfcf77f48334906877620ab8b69be29cd1aed8",
+   "source_sha256": "005eb2b3c2670aba45ae5e1aa2bfcf77f48334906877620ab8b69be29cd1aed8"
+  },
+  "acemusic/dit_refiner.py": {
+   "modified": false,
+   "packaged_sha256": "441cf28e8e8b960029dd7e54c6fba781bc5fa85f66c17962591084220c1beb6a",
+   "source_sha256": "441cf28e8e8b960029dd7e54c6fba781bc5fa85f66c17962591084220c1beb6a"
+  },
+  "acemusic/host/__init__.py": {
+   "modified": false,
+   "packaged_sha256": "3e11256e005ba5acfc00018a53e08af474e5d63752d94243a100a05e68f5e515",
+   "source_sha256": "3e11256e005ba5acfc00018a53e08af474e5d63752d94243a100a05e68f5e515"
+  },
+  "acemusic/host/accelerator.py": {
+   "modified": false,
+   "packaged_sha256": "90ec57b9e16e82fa817881f465493494fdb0da76076224edbd8120d6728b0a9d",
+   "source_sha256": "90ec57b9e16e82fa817881f465493494fdb0da76076224edbd8120d6728b0a9d"
+  },
+  "acemusic/host/encoding.py": {
+   "modified": false,
+   "packaged_sha256": "ad239f9669b2a7b4dbeddfba6358184fd4bde6bdc7040b1d67d15d3ab6db5d71",
+   "source_sha256": "ad239f9669b2a7b4dbeddfba6358184fd4bde6bdc7040b1d67d15d3ab6db5d71"
+  },
+  "acemusic/host/loading.py": {
+   "modified": false,
+   "packaged_sha256": "52d4b7dae245d46a4c494778efd13ce054ca69c0cd771f2b1663998b39d38263",
+   "source_sha256": "52d4b7dae245d46a4c494778efd13ce054ca69c0cd771f2b1663998b39d38263"
+  },
+  "acemusic/host/logging_setup.py": {
+   "modified": false,
+   "packaged_sha256": "e1ae0d688dd4faf5fb6c51ff0941b09e2b46561940f5b10e82b656391d1070c0",
+   "source_sha256": "e1ae0d688dd4faf5fb6c51ff0941b09e2b46561940f5b10e82b656391d1070c0"
+  },
+  "acemusic/host/tools.py": {
+   "modified": false,
+   "packaged_sha256": "29f43387b1b1044fdb64fb05f69d27bc7ed3e41f1d73a1d19a753070f3828788",
+   "source_sha256": "29f43387b1b1044fdb64fb05f69d27bc7ed3e41f1d73a1d19a753070f3828788"
+  },
+  "acemusic/host/triton_debug.py": {
+   "modified": false,
+   "packaged_sha256": "4d0277d0d055695dc883af913423b55d24bb14dbf0ae428f044345a501c1435e",
+   "source_sha256": "4d0277d0d055695dc883af913423b55d24bb14dbf0ae428f044345a501c1435e"
+  },
+  "acemusic/lm/__init__.py": {
+   "modified": false,
+   "packaged_sha256": "8f40728226cdd7700a35ee25b5a812e43bd78ff0de379ec28f46cd1ca2459d3c",
+   "source_sha256": "8f40728226cdd7700a35ee25b5a812e43bd78ff0de379ec28f46cd1ca2459d3c"
+  },
+  "acemusic/lm/conditions.py": {
+   "modified": false,
+   "packaged_sha256": "d4a42f0dda1a891356b7fa96ffe55d5a526c95a7acb67bd935953bc8bf305e50",
+   "source_sha256": "d4a42f0dda1a891356b7fa96ffe55d5a526c95a7acb67bd935953bc8bf305e50"
+  },
+  "acemusic/lm/contract.py": {
+   "modified": true,
+   "packaged_sha256": "b21d049d172f78a5f4fabb724f1e0039d33e555f5527b3937415cbb77c2063fa",
+   "source_sha256": "1cd1b2ec8e0b19719522620354d033829a63f2abf22d6d8664c8d24c5da1db37"
+  },
+  "acemusic/lm/loop_config.py": {
+   "modified": true,
+   "packaged_sha256": "0a899986e8da36f0350b9b3c8d3af216d5153967639d2b2816a0bec49e460deb",
+   "source_sha256": "4bba088eeea8eede1f1d58aae06c503707080f44f7873bef6c795e3fdd9dd7af"
+  },
+  "acemusic/lm/stages.py": {
+   "modified": false,
+   "packaged_sha256": "84fc49f20b577fbb61a2b9612b9f8bd9c23e5ae5dec29979cf7ec7231b711896",
+   "source_sha256": "84fc49f20b577fbb61a2b9612b9f8bd9c23e5ae5dec29979cf7ec7231b711896"
+  },
+  "acemusic/options.py": {
+   "modified": false,
+   "packaged_sha256": "158308e9e193f643e45a7d01d4cb3b5ff7bf3a712f2c7fec55f32f0386bc30c8",
+   "source_sha256": "158308e9e193f643e45a7d01d4cb3b5ff7bf3a712f2c7fec55f32f0386bc30c8"
+  },
+  "acemusic/solver.py": {
+   "modified": false,
+   "packaged_sha256": "c5f1749f5178d9feb9e81c77f1192c17523c81a414dca41c30612dc7e492367a",
+   "source_sha256": "c5f1749f5178d9feb9e81c77f1192c17523c81a414dca41c30612dc7e492367a"
+  },
+  "acemusic/timeline.py": {
+   "modified": false,
+   "packaged_sha256": "a5efb6ac41a9eea04c1e043eb371315f2f3ca1a6bfdfdc593fe4dc70ec7715e1",
+   "source_sha256": "a5efb6ac41a9eea04c1e043eb371315f2f3ca1a6bfdfdc593fe4dc70ec7715e1"
+  }
+ },
+ "selection": {
+  "coefficient": 0.25,
+  "instrumentals": "PQ",
+  "k": 4,
+  "lufs": -16,
+  "name": "S_fast",
+  "structural": [
+   "plan",
+   "abc",
+   "retries > 0",
+   "early_eos > 0",
+   "max_run >= 16"
+  ],
+  "vocals": "PQ + 0.25 * whisper_lyric_logp",
+  "whisper": {
+   "chunk_frames": 3520,
+   "compute_type": "int8",
+   "device": "cpu",
+   "line_radius": 4,
+   "linear_to": 3600,
+   "max_tokens_per_alignment": 439,
+   "mel_fps": 100,
+   "native_to": 3000,
+   "optional_cuda": "float16"
+  }
+ },
+ "upstream": {
+  "commit": "9354d79f0c4bb25ceb14e4a96ebf69d5f9c74c3c",
+  "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash"
+ },
+ "version": "0.1.0"
+}

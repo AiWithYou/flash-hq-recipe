@@ -1,0 +1,40 @@
+ACE Music v1 Flash is licensed under the ACE Music v1 Flash Community License Agreement, Copyright © 2026 TimeDomain, Inc. All Rights Reserved.
+Based on ACE Music v1 Flash — ACE Music (https://acemusic.ai)
+Unofficial community inference pipeline; not affiliated with TimeDomain, Inc.
+
+Flash HQ code is distributed under Apache-2.0. See LICENSE-APACHE-2.0.txt.
+This distribution includes selected Python inference code from
+https://github.com/ACE-Music/ACE-Music-V1-Flash
+revision 9354d79f0c4bb25ceb14e4a96ebf69d5f9c74c3c (TimeDomain, Inc., Apache-2.0).
+Modified files are marked. Changes isolate the runtime, freeze inference
+precision and loop depth, enable frame-based durations and per-instance
+decoder precision, and make refiner control independent of learned weights.
+The standalone pipeline adds full-context shared computation, overlap-add
+and candidate selection. No pretrained checkpoint is distributed here.
+
+The decoder includes EAR_VAE2 code by Eps-Acoustic-Revolution-Lab,
+a0a2f6537037e86391c63e72915913c3d1c4d2ce, Apache-2.0. See the adjacent
+audio_decoder_model.LICENSE.txt. The model's Qwen3.5-2B-Base licensing
+and notices are described in Exhibit B of LICENSE-ACE-COMMUNITY.txt.
+
+Inference-time dependencies and separately obtained assets
+
+Audiobox Aesthetics, Copyright (c) Meta Platforms, Inc. and affiliates.
+unmodified, used at inference time to rank candidates; no endorsement implied
+https://github.com/facebookresearch/audiobox-aesthetics
+https://huggingface.co/facebook/audiobox-aesthetics
+CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+See LICENSE-AUDIOBOX-CC-BY-4.0.txt. No Audiobox weights are included.
+
+Whisper large-v3, OpenAI, MIT License
+https://github.com/openai/whisper
+https://huggingface.co/openai/whisper-large-v3
+faster-whisper, Copyright (c) 2023 SYSTRAN, MIT License
+https://github.com/SYSTRAN/faster-whisper
+Systran/faster-whisper-large-v3, converted Whisper model, MIT License
+https://huggingface.co/Systran/faster-whisper-large-v3
+revision edaa852ec7e145841d8ffdb056a99866b5f0a478
+CTranslate2, SYSTRAN and contributors, MIT License
+https://github.com/OpenNMT/CTranslate2
+
+These dependencies and weights retain their respective licenses.

@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flash_hq"
+version = "0.1.0"
+description = "Independent PyTorch music inference with full-context midpoint guidance and reference-lyric ranking"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE-APACHE-2.0.txt", "LICENSE-ACE-COMMUNITY.txt", "LICENSE-AUDIOBOX-CC-BY-4.0.txt", "NOTICE"]
+dependencies = [
+  "torch>=2.14,<2.15", "torchaudio>=2.11", "transformers==5.20.0",
+  "flash-linear-attention==0.6.2", "triton-windows==3.8.0.post29; sys_platform == 'win32'",
+  "numpy>=2.3", "scipy>=1.18", "soundfile>=0.13", "PyYAML>=6",
+  "safetensors>=0.8", "huggingface-hub>=1.31,<3", "tokenizers>=0.23.1,<0.24",
+  "py3langid>=0.3,<0.4", "loguru>=0.7", "einops>=0.8",
+  "audiobox-aesthetics==0.0.4", "faster-whisper==1.2.1", "ctranslate2==4.8.0"
+]
+
+[project.scripts]
+flash-hq = "flash_hq.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["flash_hq", "flash_hq.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+flash_hq = ["hq_recipe.json", "_runtime/backend/pytorch/audio_decoder_model.LICENSE.txt"]
