@@ -55,6 +55,7 @@ CONTEXT = 24576
 SAMPLES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
 # ``_positions(size, device)`` cache: a stage scores the same number of rows every token.
 _POSITIONS = {}
+ABC_END = "</abc>"
 
 
 def logical_layout(depth):
@@ -287,7 +288,7 @@ def _positions(size, device):
     return positions
 
 
-def truncate(probs, top_p=1.0, top_k=0):
+def truncate(probs, top_p=1.0, top_k=0, *, allowed_ids=None):
     """Top-k exactly, renormalize, then top-p, with ties kept by lowest token id.
 
     The rule of the reference decoder, the same as ``sampled_round.truncate`` and vLLM's
@@ -304,7 +305,13 @@ def truncate(probs, top_p=1.0, top_k=0):
     limit = min(top_k, size) if 0 < top_k else size
     if limit == size and top_p >= 1.0:
         return probs
-    values, indices = torch.sort(probs, descending=True, stable=True)
+    scores = probs if allowed_ids is None else probs.index_select(0, allowed_ids)
+    values, indices = torch.sort(scores, descending=True, stable=True)
+    if allowed_ids is not None:
+        # Forbidden rows are zero, so only the sorted zero suffix is missing.
+        # Preserve the original reduction lengths for cumsum and both sums.
+        indices = allowed_ids.index_select(0, indices)
+        values = nn.functional.pad(values, (0, size - values.numel()))
     order = _positions(size, probs.device)
     keep = order < limit
     if top_p < 1.0:
@@ -314,8 +321,39 @@ def truncate(probs, top_p=1.0, top_k=0):
         keep = keep & ((before < top_p * values.sum()) | (order == 0))
     kept = values * keep
     out = torch.zeros_like(probs)
-    out[indices] = kept / kept.sum()
+    out[indices] = kept[:indices.numel()] / kept.sum()
     return out
+
+
+class _MusicHead:
+    """Cache only the ascending music and stop rows of the frozen, tied output head."""
+
+    def __init__(self, head, allowed_ids):
+        self.head = head
+        self.allowed_ids = allowed_ids
+        self.rows = {token: i for i, token in enumerate(allowed_ids.tolist())}
+        self.weight = head.weight.index_select(0, allowed_ids)
+        self.bias = None if head.bias is None else head.bias.index_select(0, allowed_ids)
+        self.checked = False
+
+    def __call__(self, hidden):
+        if self.weight is None:
+            return self.head(hidden).index_select(-1, self.allowed_ids)
+        logits = nn.functional.linear(hidden, self.weight, self.bias)
+        if not self.checked:
+            # Different GEMM shapes can select different kernels on a new device.
+            ref = self.head(hidden).index_select(-1, self.allowed_ids)
+            if not torch.equal(logits.view(torch.uint8), ref.view(torch.uint8)):
+                self.weight = None
+                log.warning("Music projection differs on this backend; retaining the full output head")
+                return ref
+            self.checked = True
+        return logits
+
+    def expand(self, scores):
+        """Restore global IDs for EOS suppression, floating-point reductions and seeded draws."""
+        full = scores.new_full((self.head.out_features,), -torch.inf)
+        return full.index_copy_(0, self.allowed_ids, scores)
 
 
 class AceMusicFlashTransformersLM(LMStages):
@@ -324,7 +362,7 @@ class AceMusicFlashTransformersLM(LMStages):
     # One request at a time: this runtime runs a single sequence without batching.
     max_batch = 1
 
-    def __init__(self, checkpoint, *, device=None, dtype="bfloat16", context=CONTEXT):
+    def __init__(self, checkpoint, *, device=None, dtype="bfloat16", context=CONTEXT, stream_text=False):
         from transformers import AutoTokenizer
 
         self.dtype = SAMPLES[dtype]
@@ -356,6 +394,8 @@ class AceMusicFlashTransformersLM(LMStages):
         )
         self.cache_keyword = cache_keyword(self.model.forward)
         self.masks = {}
+        self.music_head = None
+        self.stream_text = stream_text
 
     def mask(self, stage):
         """Tokens the stage may emit, as a boolean row of forbidden ids.
@@ -377,13 +417,38 @@ class AceMusicFlashTransformersLM(LMStages):
             self.masks[stage] = (~allowed).to(self.device)
         return self.masks[stage]
 
+    def _music_head(self):
+        if self.music_head is None:
+            ids = (~self.mask("music")).nonzero(as_tuple=True)[0]
+            self.music_head = _MusicHead(self.model.lm_head, ids)
+        return self.music_head
+
+    def _logits(self, inputs, cache, head=None):
+        """Eager prefill or decode. The graph intercepts only cached one-token calls."""
+        cached = {self.cache_keyword: cache, "use_cache": True}
+        if head is None:
+            return self.model(input_ids=inputs, **cached, logits_to_keep=1).logits
+        hidden = self.model.model(input_ids=inputs, **cached).last_hidden_state
+        return head(hidden[:, -1:])
+
     def pick(self, logits, stage, recipe, history, generator):
         """One token from the stage distribution: mask, window penalty, top-k, top-p."""
-        logits = logits.masked_fill(self.mask(stage), float("-inf"))
+        head = self._music_head() if stage == "music" else None
+        if head is None:
+            logits = logits.masked_fill(self.mask(stage), float("-inf"))
+        else:
+            logits = logits.index_select(0, head.allowed_ids)
+            window = recipe["window"]
+            history = [head.rows[t] for t in history[-window:] if t in head.rows] if window else []
         logits = penalize(logits, history, recipe["penalty"], recipe["window"])
         logits = logits / max(float(recipe["temperature"]), 1e-5)
+        if head is not None:
+            # Softmax rounding depends on the row layout. A single torch.multinomial
+            # draw assigns random variates by vocabulary position, even for zero mass.
+            logits = head.expand(logits)
         probs = torch.softmax(logits, dim=-1)
-        probs = truncate(probs, top_p=recipe["top_p"], top_k=recipe["top_k"])
+        probs = truncate(probs, top_p=recipe["top_p"], top_k=recipe["top_k"],
+                         allowed_ids=None if head is None else head.allowed_ids)
         return int(torch.multinomial(probs, 1, generator=generator).item())
 
     def sample(self, state: dict, *, seed: int, limit: int, cancel: Path, emit):
@@ -401,12 +466,16 @@ class AceMusicFlashTransformersLM(LMStages):
         generator = torch.Generator(device=self.device).manual_seed(int(seed))
         cache = DynamicCache(config=self.config)
         tokens = torch.tensor([prefix], dtype=torch.long, device=self.device)
-        cached = {self.cache_keyword: cache, "use_cache": True, "logits_to_keep": 1}
-        prefill_started = perf_counter()
         with torch.inference_mode():
-            # Only the last position is sampled: the output head is the whole 1 GiB embedding
-            # table, so asking for every prompt position would cost `seq * vocab` logits.
-            logits = self.model(input_ids=tokens, **cached).logits[0, -1].float()
+            head = self._music_head() if stage == "music" else None
+
+            def scores(inputs):
+                row = self._logits(inputs, cache, head)[0, -1].float()
+                # LanguageModel.generate can suppress EOS and draw again by original token ID.
+                return head.expand(row) if head is not None else row
+
+            prefill_started = perf_counter()
+            logits = scores(tokens)
             prefill = perf_counter() - prefill_started
             log.info(
                 "stage {}: prefilled {} tokens in {:.2f} s ({:.1f} tok/s), {} tokens to generate",
@@ -432,26 +501,33 @@ class AceMusicFlashTransformersLM(LMStages):
                     if token in self.stops:
                         return "stop", token
                 else:
-                    text = self.decode(state["ids"])
-                    if stage == "abc":
-                        if "</abc>" in text:
-                            emit("delta", stage=stage, ids=[token], text=text)
-                            return "stop", "</abc>"
-                        emit("delta", stage=stage, ids=[token], text=text.removesuffix("</abc>"))
-                        if token in self.cot_stops:
-                            return "stop", token
-                    else:
+                    # Flash HQ consumes the complete text at stage end. Only the
+                    # standalone JSON worker also streams cumulative text previews.
+                    if self.stream_text:
+                        text = self.decode(state["ids"])
                         emit("delta", stage=stage, ids=[token], text=text)
-                        if token in self.cot_stops:
-                            return "stop", token
+                    else:
+                        text = None
+                        emit("delta", stage=stage, ids=[token])
+                    if stage == "abc":
+                        if text is None:
+                            # Each Qwen byte-BPE token contributes at least one byte.
+                            # Check a resumed prefix once, then just the ASCII marker's tail.
+                            ids = state["ids"]
+                            text = self.decode(ids if index == 0 else ids[-len(ABC_END):])
+                        if ABC_END in text:
+                            return "stop", ABC_END
+                    if token in self.cot_stops:
+                        return "stop", token
                 if index + 1 < remaining:
                     step = torch.tensor([[token]], dtype=torch.long, device=self.device)
-                    logits = self.model(input_ids=step, **cached).logits[0, -1].float()
+                    logits = scores(step)
         return "length", None
 
     def close(self):
         """Release the weights and the device's cached blocks."""
         log.info("releasing the language model weights")
+        self.music_head = None
         self.model = None
         self.config = None
         if torch.cuda.is_available():
@@ -466,7 +542,7 @@ def main():
     parser.add_argument("--dtype", choices=tuple(SAMPLES), default="bfloat16")
     args = parser.parse_args()
     serve(
-        lambda: AceMusicFlashTransformersLM(args.checkpoint, device=args.device, dtype=args.dtype),
+        lambda: AceMusicFlashTransformersLM(args.checkpoint, device=args.device, dtype=args.dtype, stream_text=True),
         args.checkpoint,
         backend="transformers",
     )

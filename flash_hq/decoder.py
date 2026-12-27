@@ -20,15 +20,15 @@ def load_decoder(model_dir, *, device="cuda", half=True):
     return decoder
 
 
-def real_endpoints(spec):
-    """For a real signal DC and Nyquist may each have a nonzero real component."""
+def real_endpoints(spec, *, inplace=False):
+    """Keep real DC and Nyquist values. Only mutate an exclusively owned spectrum."""
     if not spec.is_complex() or spec.ndim != 3 or spec.shape[1] < 2:
         raise ValueError("Expected complex [channels, bins, frames]")
-    im = spec.imag.clone()
-    im[:, 0] = 0.
-    im[:, -1] = 0.
-    result = torch.complex(spec.real, im)
-    if torch.count_nonzero(result[:, 0].imag) != 0 or torch.count_nonzero(result[:, -1].imag) != 0:
+    result = spec if inplace else spec.clone()
+    # A basic slice is a view. Indexing by (0, -1) would zero a temporary copy.
+    endpoints = torch.view_as_real(result)[:, ::(spec.shape[1] - 1), :, 1]
+    endpoints.zero_()
+    if torch.count_nonzero(endpoints) != 0:
         raise RuntimeError("Nonreal spectral endpoints")
     return result
 
@@ -68,7 +68,7 @@ def ola(decoder, z, *, tick=None):
 
 @torch.inference_mode()
 def decode(decoder, z, *, tick=None):
-    spec = real_endpoints(ola(decoder, z, tick=tick).to(decoder.device))
+    spec = real_endpoints(ola(decoder, z, tick=tick).to(decoder.device), inplace=True)
     length = len(z) * SAMPLES_PER_FRAME
     wave = istft_center_true(spec, 4096, 480, 4096, decoder.window, length).T.contiguous()
     if wave.shape != (length, 2) or wave.dtype != torch.float32 or not torch.isfinite(wave).all():

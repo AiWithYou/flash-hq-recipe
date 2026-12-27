@@ -213,16 +213,38 @@ def _refiner_attention(query, keys, values, attention):
     )
 
 
-def _refiner_layer(layer, hidden, positions, mask, reverse, audio_start, attention, *, enabled=True):
-    """Read the refiner on audio rows after the mixer, before the first residual."""
+def _refiner_mixer(layer, hidden, positions, mask, reverse, *, with_query=True):
+    """Run the native mixer, recovering the query only for an active refiner."""
     normalized = layer.input_layernorm(hidden)
     if hasattr(layer, "self_attn"):
-        mixed, query = _attention_with_query(layer.self_attn, normalized, positions, mask)
-    else:
-        scan = normalized if reverse is None else normalized[:, reverse]
+        if with_query:
+            return _attention_with_query(layer.self_attn, normalized, positions, mask)
+        mixed, _ = layer.self_attn(normalized, position_embeddings=positions, attention_mask=mask)
+        return mixed, None
+    scan = normalized if reverse is None else normalized[:, reverse]
+    if with_query:
         mixed, query = _gdn_with_query(layer.linear_attn, scan)
-        if reverse is not None:
-            mixed, query = mixed[:, reverse], query[:, reverse]
+    else:
+        mixed, query = layer.linear_attn(scan), None
+    if reverse is not None:
+        mixed = mixed[:, reverse]
+        if query is not None:
+            query = query[:, reverse]
+    return mixed, query
+
+
+def _refiner_residual(layer, hidden, mixed):
+    residual = hidden + mixed
+    return residual + layer.mlp(layer.post_attention_layernorm(residual))
+
+
+def _refiner_layer(layer, hidden, positions, mask, reverse, audio_start, attention, *, enabled=True, mixer=None):
+    """Read the refiner on audio rows after the mixer, before the first residual."""
+    if mixer is None:
+        mixer = _refiner_mixer(layer, hidden, positions, mask, reverse, with_query=enabled)
+    mixed, query = mixer
+    if not enabled:
+        return _refiner_residual(layer, hidden, mixed)
 
     heads, width = query.shape[-2:]
     keys = layer.refiner_key.unflatten(-1, (heads, width)).transpose(0, 1)
@@ -230,10 +252,8 @@ def _refiner_layer(layer, hidden, positions, mask, reverse, audio_start, attenti
     audio_q = query[:, audio_start:].transpose(1, 2)
     update = _refiner_attention(audio_q, keys, values, attention)
     update = update.transpose(1, 2).flatten(2)
-    scale = layer.refiner_scale if enabled else layer.refiner_scale * 0.0
-    audio = mixed[:, audio_start:] + (scale * update).to(mixed.dtype)
-    residual = hidden + torch.cat((mixed[:, :audio_start], audio), dim=1)
-    return residual + layer.mlp(layer.post_attention_layernorm(residual))
+    audio = mixed[:, audio_start:] + (layer.refiner_scale * update).to(mixed.dtype)
+    return _refiner_residual(layer, hidden, torch.cat((mixed[:, :audio_start], audio), dim=1))
 
 
 class Tower(nn.Module):

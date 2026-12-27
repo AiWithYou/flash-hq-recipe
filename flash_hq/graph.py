@@ -7,7 +7,6 @@ and eight KV slots as Stage 1. Only the three consecutive GDN layers between ful
 attention layers use CUDA graphs. The two boundaries still use the released inject().
 """
 import copy
-from types import SimpleNamespace
 from contextlib import contextmanager
 import torch
 from transformers import DynamicCache
@@ -26,7 +25,7 @@ class DecodeStep:
         self.batch = None
         self.current = None
         self.checked = []
-        self.full = self.net.forward
+        self.full = service._logits
         self.calls = 0
         if not (len(self.model.layers)==32):
             raise RuntimeError("Incompatible CUDA graph, model or cache")
@@ -96,7 +95,7 @@ class DecodeStep:
                 cache.layers[j]=self.static.layers[j]
         self.current=cache
 
-    def step(self, inputs, cache):
+    def step(self, inputs, cache, head=None):
         size=inputs.shape[0]
         if not (inputs.shape==(size,1)):
             raise RuntimeError("Incompatible CUDA graph, model or cache")
@@ -117,13 +116,16 @@ class DecodeStep:
             x=self.model.layers[4*j+3](out,position_embeddings=rope,position_ids=pos[0],
                     past_key_values=cache,use_cache=True,attention_mask=None)
         self.calls+=1
-        return self.net.lm_head(self.model.norm(x))
+        project = self.net.lm_head if head is None else head
+        return project(self.model.norm(x))
 
-    def checked_step(self,inputs,cache):
+    def checked_step(self,inputs,cache,head=None):
         # Use a clone for eager verification. Both paths see identical preceding state.
         other=copy.deepcopy(cache)
-        ref=self.full(input_ids=inputs,**{self.svc.cache_keyword:other},use_cache=True,logits_to_keep=1).logits
-        actual=self.step(inputs,cache)
+        ref=self.full(inputs,other)
+        if head is not None:
+            ref=ref.index_select(-1,head.allowed_ids)
+        actual=self.step(inputs,cache,head)
         delta=(actual.float()-ref.float()).abs()
         gdn=all(torch.equal(a,b) for a,b in zip(self.states(other),self.states(cache),strict=True))
         kv=all(torch.equal(a.keys,b.keys) and torch.equal(a.values,b.values)
@@ -139,20 +141,17 @@ class DecodeStep:
     @contextmanager
     def use(self,verify=True):
         """Only intercept one-token calls after a fresh official prefill."""
-        def forward(input_ids=None,**kwargs):
-            cache=kwargs.get(self.svc.cache_keyword)
-            if input_ids.shape[1]!=1 or cache is None or not cache.get_seq_length():
+        def forward(inputs,cache,head=None):
+            if inputs.shape[1]!=1 or cache is None or not cache.get_seq_length():
                 self.current=None
-                return self.full(input_ids=input_ids,**kwargs)
-            if not (kwargs["use_cache"] and kwargs["logits_to_keep"]==1):
-                raise RuntimeError("Incompatible CUDA graph, model or cache")
+                return self.full(inputs,cache,head)
             if self.tick and self.calls % 32 == 0:
                 self.tick()
             run=self.checked_step if verify and self.calls in (0,17,700) else self.step
-            return SimpleNamespace(logits=run(input_ids,cache))
+            return run(inputs,cache,head)
         try:
-            self.net.forward=forward
+            self.svc._logits=forward
             yield self
         finally:
-            self.net.forward=self.full
+            self.svc._logits=self.full
             self.current=None
