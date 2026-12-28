@@ -17,6 +17,7 @@ REFERENCE = 3520
 SINGLE_LIMIT = 3600
 TOKEN_LIMIT = 440     # exclusive, leaving space for Whisper's control symbols
 RADIUS = 4
+ALIGN_BATCH_SIZE = 9  # A full boundary row, independent of the number of chunks.
 
 
 class AlignmentUnavailable(RuntimeError):
@@ -141,6 +142,11 @@ def _edges(cuts, segments):
 
 def monotone(cuts: list[int], segments: int, score):
     """Exact dynamic program. score(chunk, first_token, end_token) returns a SUM."""
+    return _monotone(cuts, segments, lambda i, spans: (score(i, a, b) for a, b in spans))
+
+
+def _monotone(cuts, segments, score_batch):
+    """Score reachable edges together, then reduce in the original tie-break order."""
     if segments < 1 or len(cuts) < 2 or cuts[0] != 0 or any(a >= b for a, b in zip(cuts, cuts[1:])):
         raise ValueError("Invalid token boundaries")
     edges = _edges(cuts, segments)
@@ -150,10 +156,10 @@ def monotone(cuts: list[int], segments: int, score):
     calls = 0
     for i, pairs in enumerate(edges):
         nxt = {}
-        for a, b in pairs:
-            if a not in states:
-                continue
-            value = float(score(i, cuts[a], cuts[b]))
+        pairs = [(a, b) for a, b in pairs if a in states]
+        values = score_batch(i, [(cuts[a], cuts[b]) for a, b in pairs])
+        for (a, b), value in zip(pairs, values, strict=True):
+            value = float(value)
             calls += 1
             if not math.isfinite(value) or value > 0:
                 raise AlignmentUnavailable("Invalid token log probability")
@@ -197,6 +203,31 @@ def _plan(tk, lines, bounds):
             raise AlignmentUnavailable("Cannot form lossless contiguous lyric spans")
 
 
+def _repeat_encoder(enc, count):
+    """Repeat a single [1, time, width] encoding without changing its backend."""
+    shape = getattr(enc, "shape", ())
+    if not isinstance(shape, (list, tuple)) or len(shape) != 3 or shape[0] != 1 or min(shape[1:]) < 1:
+        return None
+    if isinstance(enc, np.ndarray):
+        return enc.repeat(count, axis=0)
+    if hasattr(enc, "repeat"):  # Tensor backend
+        return enc.repeat(count, 1, 1)
+
+    import ctranslate2 as ct
+    if not isinstance(enc, ct.StorageView):
+        return None
+    if enc.device == "cpu":
+        return ct.StorageView.from_array(np.asarray(enc).repeat(count, axis=0))
+    if enc.device == "cuda":
+        import torch
+        with torch.cuda.device(enc.device_index):
+            repeated = torch.as_tensor(enc, device="cuda").repeat(count, 1, 1)
+            # CTranslate2 can consume the shared array on a different stream.
+            torch.cuda.current_stream().synchronize()
+            return ct.StorageView.from_array(repeated)
+    return None
+
+
 def align_track(model, pcm, lyrics: str, language: str | None = None, *, tick=None) -> dict:
     """Encode each equal-duration chunk once and align contiguous reference spans."""
     from faster_whisper.tokenizer import Tokenizer
@@ -206,6 +237,7 @@ def align_track(model, pcm, lyrics: str, language: str | None = None, *, tick=No
         raise AlignmentUnavailable("Instrumental or no sung lines")
     bounds = chunk_bounds(len(pcm) // 480)
     segments = len(bounds) - 1
+
     encoded = []
     for a, b in zip(bounds, bounds[1:]):
         if tick:
@@ -216,23 +248,23 @@ def align_track(model, pcm, lyrics: str, language: str | None = None, *, tick=No
             raise AlignmentUnavailable("Audio and mel length disagree")
         features, n = prepare_mel(mels, segmented=segments > 1)
         encoded.append((model.encode(features), n))
+        del y, mels, features
     if not language or language.strip().lower() in ("auto", "und", "unknown"):
         language = model.model.detect_language(encoded[0][0])[0][0][0][2:-2]
     tk = Tokenizer(model.hf_tokenizer, True, task="transcribe", language=language.lower())
     ids, cuts, scale = _plan(tk, lines, bounds)
 
     native_mean = None
+    can_batch = True
+    batched = set()
 
-    def score(index, a, b):
+    def score(result, length):
         nonlocal native_mean
-        if tick:
-            tick()
-        if not 0 < b - a < TOKEN_LIMIT:
-            raise AlignmentUnavailable("Invalid token count")
-        enc, frames = encoded[index // scale]
-        result = model.model.align(enc, tk.sot_sequence, [ids[a:b]], frames)[0]
-        p = list(map(float, result.text_token_probs))
-        if len(p) != b - a or not all(math.isfinite(v) and 0 <= v <= 1 for v in p):
+        try:
+            p = list(map(float, result.text_token_probs))
+        except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+            raise AlignmentUnavailable("Whisper returned invalid reference probabilities") from exc
+        if len(p) != length or not all(math.isfinite(v) and 0 <= v <= 1 for v in p):
             raise AlignmentUnavailable("Whisper returned invalid reference probabilities")
         logp = [math.log(max(1e-30, v)) for v in p]
         if segments * scale == 1:
@@ -240,12 +272,71 @@ def align_track(model, pcm, lyrics: str, language: str | None = None, *, tick=No
             native_mean = statistics.mean(logp)
         return math.fsum(logp)
 
-    result = monotone(cuts, segments * scale, score)
+    def score_one(index, a, b):
+        if tick:
+            tick()
+        enc, frames = encoded[index // scale]
+        result = model.model.align(enc, tk.sot_sequence, [ids[a:b]], frames)[0]
+        return score(result, b - a)
+
+    def score_batch(index, spans):
+        nonlocal can_batch
+        if any(not 0 < b - a < TOKEN_LIMIT for a, b in spans):
+            raise AlignmentUnavailable("Invalid token count")
+        if not can_batch or ALIGN_BATCH_SIZE == 1 or len(spans) <= 1:
+            return [score_one(index, a, b) for a, b in spans]
+        enc, frames = encoded[index // scale]
+        order = list(enumerate(spans))
+        order.sort(key=lambda item: item[1][1] - item[1][0])
+        scores = [0.] * len(spans)
+        repeated = None
+        for start in range(0, len(order), ALIGN_BATCH_SIZE):
+            group = order[start:start + ALIGN_BATCH_SIZE]
+            size = len(group)
+            results = None
+            if size > 1 and can_batch:
+                if tick:
+                    tick()
+                try:
+                    if repeated is None or size != ALIGN_BATCH_SIZE:
+                        repeated = _repeat_encoder(enc, size)
+                    if repeated is not None:
+                        tokens = [ids[a:b] for _, (a, b) in group]
+                        results = model.model.align(repeated, tk.sot_sequence, tokens, [frames] * size)
+                        if len(results) != size:
+                            results = None
+                except (AttributeError, ImportError, TypeError, ValueError, RuntimeError):
+                    results = None
+                if results is None:
+                    can_batch = False
+                    repeated = None
+            if results is None:
+                for k, (a, b) in group:
+                    scores[k] = score_one(index, a, b)
+            else:
+                for (k, (a, b)), row in zip(group, results, strict=True):
+                    scores[k] = score(row, b - a)
+                    batched.add((index, a, b))
+        return scores
+
+    try:
+        result = _monotone(cuts, segments * scale, score_batch)
+        for row in result["chunks"]:
+            index = row["chunk"]
+            j = index // scale
+            row.update(audio_chunk=j, source_frames=bounds[j + 1] - bounds[j], frames=encoded[j][1])
+            # CTranslate2 int8 and float16 probabilities can vary with batch shape.
+            # Keep the ranking score on the original single-span calculation.
+            a, b = row["token_span"]
+            if (index, a, b) in batched:
+                value = score_one(index, a, b)
+                row.update(sum_logp=value, mean_logp=value / (b - a))
+        if batched:
+            result["mean_logp"] = math.fsum(row["sum_logp"] for row in result["chunks"]) / cuts[-1]
+    finally:
+        encoded.clear()
     if native_mean is not None:
         result["mean_logp"] = result["chunks"][0]["mean_logp"] = native_mean
-    for row in result["chunks"]:
-        j = row["chunk"] // scale
-        row.update(audio_chunk=j, source_frames=bounds[j + 1] - bounds[j], frames=encoded[j][1])
     result.update(language=language, audio_bounds=bounds, encodes=segments, subspans_per_chunk=scale,
                   mode="segmented" if segments > 1 else ("linear" if bounds[-1] > MEL else "native"),
                   original_lines=len(lines), aligned_units=len(cuts) - 1, token_ids=ids)
