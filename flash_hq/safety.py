@@ -2,6 +2,8 @@
 """Read-only GPU telemetry. Invalid or missing PDH counters are never treated as idle."""
 from __future__ import annotations
 
+import atexit
+from contextlib import suppress
 import ctypes as c
 from ctypes import wintypes as w
 from dataclasses import asdict, dataclass
@@ -18,14 +20,85 @@ class TelemetryError(RuntimeError):
     pass
 
 
-def physical(index=0):
+class _Memory(c.Structure):
+    _fields_ = [("total", c.c_ulonglong), ("free", c.c_ulonglong), ("used", c.c_ulonglong)]
+
+
+class _Utilization(c.Structure):
+    _fields_ = [("gpu", c.c_uint), ("memory", c.c_uint)]
+
+
+class _Nvml:
+    """One NVML initialization per process, with a handle per physical GPU."""
+    def __init__(self):
+        # LOAD_LIBRARY_SEARCH_SYSTEM32 keeps the Windows DLL lookup out of the working directory.
+        api = c.CDLL("nvml.dll", winmode=0x800) if sys.platform == "win32" else c.CDLL("libnvidia-ml.so.1")
+        api.nvmlInit_v2.argtypes = ()
+        api.nvmlShutdown.argtypes = ()
+        api.nvmlDeviceGetHandleByIndex_v2.argtypes = (c.c_uint, c.POINTER(c.c_void_p))
+        api.nvmlDeviceGetMemoryInfo.argtypes = (c.c_void_p, c.POINTER(_Memory))
+        api.nvmlDeviceGetUtilizationRates.argtypes = (c.c_void_p, c.POINTER(_Utilization))
+        self.api = api
+        self.handles = {}
+        self._check(api.nvmlInit_v2())
+
+    @staticmethod
+    def _check(status):
+        if status:
+            raise TelemetryError(f"NVML returned {status}")
+
+    def read(self, index):
+        if index not in self.handles:
+            handle = c.c_void_p()
+            self._check(self.api.nvmlDeviceGetHandleByIndex_v2(index, c.byref(handle)))
+            if not handle:
+                raise TelemetryError("Invalid NVML handle")
+            self.handles[index] = handle
+        handle = self.handles[index]
+        memory, utilization = _Memory(), _Utilization()
+        self._check(self.api.nvmlDeviceGetMemoryInfo(handle, c.byref(memory)))
+        self._check(self.api.nvmlDeviceGetUtilizationRates(handle, c.byref(utilization)))
+        if not memory.total or memory.free > memory.total or utilization.gpu > 100:
+            raise TelemetryError("Invalid NVML readings")
+        return memory.free // 2**20, utilization.gpu
+
+
+_nvml = None
+_nvml_lock = threading.RLock()
+
+
+@atexit.register
+def _shutdown_nvml():
+    global _nvml
+    with _nvml_lock:
+        if _nvml is not None:
+            api, _nvml = _nvml.api, None
+            with suppress(OSError, c.ArgumentError):
+                api.nvmlShutdown()
+
+
+def _physical(index):
+    global _nvml
+    with _nvml_lock:
+        try:
+            if _nvml is None:
+                _nvml = _Nvml()
+            return (*_nvml.read(index), "nvml")
+        except (OSError, AttributeError, c.ArgumentError, TelemetryError):
+            # Drop stale handles after a driver reset. Retry NVML on the next sample.
+            _shutdown_nvml()
     raw = subprocess.check_output(["nvidia-smi", f"--id={index}", "--query-gpu=memory.free,utilization.gpu",
                                    "--format=csv,noheader,nounits"], text=True, timeout=8,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     free, utilization = (int(n.strip()) for n in raw.strip().split(","))
     if free < 0 or not 0 <= utilization <= 100:
         raise TelemetryError("Invalid physical GPU readings")
-    return free, utilization
+    return free, utilization, "nvidia-smi"
+
+
+def physical(index=0):
+    """Return free physical MiB and aggregate GPU utilization in percent."""
+    return _physical(index)[:2]
 
 
 class _Value(c.Structure):
@@ -83,7 +156,7 @@ _RECOVERABLE = (OSError, TelemetryError, subprocess.SubprocessError, ValueError,
 
 
 class Activity:
-    """Use process-aware PDH when available, aggregate nvidia-smi utilization otherwise."""
+    """Use process-aware PDH when available, aggregate GPU utilization otherwise."""
     def __init__(self, index=0, *, counter=_Counter, wait=time.sleep):
         self.index = index
         self.prefix = f"pid_{os.getpid()}_"
@@ -150,14 +223,18 @@ class Sample:
     reason: str = ""
 
 
-def sample(activity, reader=physical):
+def sample(activity, reader=None):
     try:
-        free, busy = reader(activity.index)
+        if reader is None:
+            free, busy, source = _physical(activity.index)
+        else:
+            free, busy = reader(activity.index)
+            source = "nvidia-smi"
     except _RECOVERABLE as exc:
         return Sample(time.time_ns(), None, None, None, None, "unavailable", str(exc))
     ext = activity.external()
     return Sample(time.time_ns(), free, busy, ext, activity.memory_mib(),
-                  "pdh" if ext is not None else "nvidia-smi", "" if ext is not None else activity.reason)
+                  "pdh" if ext is not None else source, "" if ext is not None else activity.reason)
 
 
 def pause_reason(row, *, minimum=9216, threshold=30.):

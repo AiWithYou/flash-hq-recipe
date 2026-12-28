@@ -38,6 +38,8 @@ def _guide(pos, neg, previous, valid, settings):
 
 
 def _stem(net, state, time, prepared):
+    from ._runtime.backend.pytorch.dit_tower import _refiner_mixer
+
     prefix, static, music, positions, reverse = prepared
     target = net.target_proj(state.to(net.proj_in.weight.dtype))
     audio = F.linear(torch.cat((target, static), -1), net.proj_in.weight[:, :, 0], net.proj_in.bias) + music
@@ -50,18 +52,21 @@ def _stem(net, state, time, prepared):
             h = layer(h[:, reverse], position_embeddings=positions)[:, reverse]
         else:
             h = layer(h, position_embeddings=positions)
-    return h, positions, reverse, len(state)
+    # Both paths see this exact input. They first diverge at layer 18's audio read.
+    first_mixer = _refiner_mixer(net.transformer.layers[18], h, positions, None, None)
+    return h, positions, reverse, len(state), first_mixer
 
 
 def _tail(net, entry, enabled):
     from ._runtime.backend.pytorch.dit_tower import _refiner_layer
 
-    h, positions, reverse, n = entry
+    h, positions, reverse, n, first_mixer = entry
     tr = net.transformer
     for i in range(18, 24):
         layer = tr.layers[i]
         rev = reverse if i % 2 and hasattr(layer, "linear_attn") else None
-        h = _refiner_layer(layer, h, positions, None, rev, h.shape[1] - n, tr.attention, enabled=enabled)
+        h = _refiner_layer(layer, h, positions, None, rev, h.shape[1] - n, tr.attention,
+                           enabled=enabled, mixer=first_mixer if i == 18 else None)
     out = tr.norm(h)[0, -n:]
     return net.flow_head(F.linear(out, net.proj_out.weight[:, :, 0].T, net.proj_out.bias))
 

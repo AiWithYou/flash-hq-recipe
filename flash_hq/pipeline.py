@@ -2,6 +2,7 @@
 """Public, sequential, single-process inference on unmodified model checkpoints."""
 from __future__ import annotations
 
+from contextlib import ExitStack
 import gc
 import hashlib
 from pathlib import Path
@@ -60,7 +61,8 @@ def generate(caption, lyrics, duration, output, *, seed=42, language=None, model
     def pause(reason, sample):
         warnings.warn(f"Pausing GPU work: {reason}. Free MiB: {sample['free_mib']}", RuntimeWarning)
 
-    with Monitor(on_pause=pause) as monitor:
+    with ExitStack() as gpu:
+        monitor = gpu.enter_context(Monitor(on_pause=pause))
         monitor.wait_ready(minimum=16384)
         with LanguageModel(models, tick=monitor.wait_ready) as lm:
             for k in range(4):
@@ -85,15 +87,20 @@ def generate(caption, lyrics, duration, output, *, seed=42, language=None, model
         del predictor
         release()
         if whisper_assets is not None:
+            tick = monitor.wait_ready
+            if whisper_device == "cpu":
+                # All GPU models have been released. Join the poller before CPU scoring.
+                gpu.close()
+                tick = None
             try:
                 model = load_whisper(whisper_assets, whisper_device)
                 for row, pcm in zip(rows, audio, strict=True):
                     lang = language or row["metadata"].get("language")
-                    result = align_track(model, pcm, lyrics, lang, tick=monitor.wait_ready)
+                    result = align_track(model, pcm, lyrics, lang, tick=tick)
                     row["whisper_lyric_logp"] = result["mean_logp"]
             except (ImportError, OSError, RuntimeError, ValueError, AttributeError, IndexError) as exc:
                 warnings.warn(f"Whisper alignment unavailable ({exc}). Using PQ only.", RuntimeWarning, stacklevel=2)
-        choice = select(rows, vocal)
+    choice = select(rows, vocal)
     output.parent.mkdir(parents=True, exist_ok=True)
     export = write_listening(output, audio[choice["k"]])
     return dict(path=str(output), choice=choice, seconds=time.perf_counter() - t0, export=export,

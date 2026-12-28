@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+from contextlib import contextmanager
 import hashlib
 import itertools
 import json
@@ -31,6 +32,17 @@ from flash_hq.weights import (require_acceptance, LicenseRequired, recipe, verif
 from flash_hq._runtime.lm.contract import code_generation_budget
 
 HERE = Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def pq_warning(case):
+    # assertWarns scans every module's warning registry, importing optional vision
+    # backends through Transformers' lazy modules when the DiT tests are loaded.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", RuntimeWarning)
+        yield
+    case.assertTrue(any(issubclass(w.category, RuntimeWarning) and "Using PQ only" in str(w.message)
+                        for w in caught), "Missing PQ fallback warning")
 
 
 class CharacterTokenizer:
@@ -106,7 +118,7 @@ class Structural(unittest.TestCase):
         self.assertEqual(select(rows, False)["k"], 3)
         self.assertEqual(select(rows, True, "S_pq")["k"], 3)
         rows[1]["whisper_lyric_logp"] = None
-        with self.assertWarns(RuntimeWarning):
+        with pq_warning(self):
             self.assertEqual(select(rows, True)["k"], 3)
         rows[1]["noise"] = "B"
         with self.assertRaises(ValueError):
@@ -276,9 +288,9 @@ class Alignment(unittest.TestCase):
             self.assertEqual(z["encodes"], 1)
             self.assertTrue(all(n < 440 for n, f in model.lengths))
             self.assertTrue(all(n["tokens"] < 440 for n in z["chunks"]))
-            with self.assertWarns(RuntimeWarning):
+            with pq_warning(self):
                 self.assertIsNone(whisper_lyric_logp(model, None, "[Instrumental]"))
-            with self.assertWarns(RuntimeWarning):
+            with pq_warning(self):
                 self.assertIsNone(whisper_lyric_logp(None, np.zeros((48000, 2), np.float32), "hello"))
 
 

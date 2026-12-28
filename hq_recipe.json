@@ -271,7 +271,7 @@
   },
   "acemusic/backend/pytorch/dit_tower.py": {
    "modified": true,
-   "packaged_sha256": "4738841544444f465cc40efcf0b00e8fde1692fb5945c32df5f6961df791c8e5",
+   "packaged_sha256": "1a592b7b78ee045d65ee7090a3fc6dc95d63d1345ef6080f93f6b213d4cc1cf9",
    "source_sha256": "443e632f508cd2794deb6fba1f73248c531acb94bfa13dc30260710747831e95"
   },
   "acemusic/backend/pytorch/encoder_quant.py": {
@@ -281,7 +281,7 @@
   },
   "acemusic/backend/pytorch/lm_transformers.py": {
    "modified": true,
-   "packaged_sha256": "35283416b407eea375611d9d015dbe47cbb5d5ad90cf3b489bdc39b2aa13f6cb",
+   "packaged_sha256": "283dbd7af3d157e7b9abd7c6d89d4fd82e432e72f3ce1fa92ba37f01a334c2d3",
    "source_sha256": "94a397e0f17e96912c40d94af421fe4eafd21dc1867d6245607fdcc04c622bb0"
   },
   "acemusic/backend/pytorch/loop_boundary.py": {
